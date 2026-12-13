@@ -1,0 +1,119 @@
+# Control mappings for guardrail's built-in rules.
+#
+# IMPORTANT: these mappings are APPROXIMATE and provided as a starting point for audit evidence.
+# Control numbering follows the framework versions listed below; your auditor and your own
+# control matrix are authoritative. Override or extend with `guardrail scan --controls my.yaml`.
+
+disclaimer: >-
+  Control mappings are approximate, maintained by the guardrail project, and are not an official
+  interpretation of any framework. Validate them against your organisation's control matrix.
+
+frameworks:
+  cis-aws:
+    name: CIS Amazon Web Services Foundations Benchmark
+    version: v3.0.0
+    controls:
+      "1.4": Ensure no 'root' user account access key exists
+      "1.10": Ensure multi-factor authentication (MFA) is enabled for all IAM users that have a console password
+      "1.16": Ensure IAM policies that allow full "*:*" administrative privileges are not attached
+      "2.1.1": Ensure S3 Bucket Policy is set to deny HTTP requests
+      "2.1.4": Ensure that S3 is configured with 'Block Public Access' enabled
+      "2.2.1": Ensure EBS volume encryption is enabled in all regions
+      "2.3.1": Ensure that encryption-at-rest is enabled for RDS instances
+      "2.3.3": Ensure that public access is not given to RDS instance
+      "3.1": Ensure CloudTrail is enabled in all regions
+      "3.2": Ensure CloudTrail log file validation is enabled
+      "5.2": Ensure no security groups allow ingress from 0.0.0.0/0 to remote server administration ports
+      "5.3": Ensure no security groups allow ingress from ::/0 to remote server administration ports
+      "5.6": Ensure that EC2 Metadata Service only allows IMDSv2
+  soc2:
+    name: SOC 2 Trust Services Criteria
+    version: "2017 (rev. 2022)"
+    controls:
+      CC6.1: Logical access security software, infrastructure and architectures
+      CC6.2: Registration and authorisation of new users; credential management
+      CC6.3: Role-based access and least privilege
+      CC6.6: Logical access security measures against threats from outside system boundaries
+      CC6.7: Restriction of transmission, movement and removal of information (incl. encryption)
+      CC6.8: Prevention or detection of unauthorised or malicious software
+      CC7.1: Detection of configuration changes that introduce vulnerabilities
+      CC7.2: Monitoring of system components for anomalies
+      CC8.1: Change management
+  iso27001:
+    name: ISO/IEC 27001 Annex A
+    version: "2022"
+    controls:
+      A.5.15: Access control
+      A.5.17: Authentication information
+      A.5.18: Access rights
+      A.8.2: Privileged access rights
+      A.8.3: Information access restriction
+      A.8.5: Secure authentication
+      A.8.6: Capacity management
+      A.8.9: Configuration management
+      A.8.12: Data leakage prevention
+      A.8.15: Logging
+      A.8.16: Monitoring activities
+      A.8.19: Installation of software on operational systems
+      A.8.20: Networks security
+      A.8.22: Segregation of networks
+      A.8.24: Use of cryptography
+      A.8.32: Change management
+
+# rule id -> framework -> control ids
+mappings:
+  aws-s3-public-bucket:
+    cis-aws: ["2.1.4"]
+    soc2: [CC6.1, CC6.6]
+    iso27001: [A.5.15, A.8.3, A.8.12]
+  aws-s3-public-access-block:
+    cis-aws: ["2.1.4"]
+    soc2: [CC6.1, CC6.6]
+    iso27001: [A.8.3, A.8.9]
+  aws-s3-encryption:
+    soc2: [CC6.7]
+    iso27001: [A.8.24]
+  aws-ec2-admin-port-open:
+    cis-aws: ["5.2", "5.3"]
+    soc2: [CC6.6]
+    iso27001: [A.8.20, A.8.22]
+  aws-ec2-imdsv1:
+    cis-aws: ["5.6"]
+    soc2: [CC6.1, CC7.1]
+    iso27001: [A.8.9]
+  aws-ec2-user-data-secrets:
+    soc2: [CC6.1, CC6.7]
+    iso27001: [A.5.17, A.8.24]
+  aws-ebs-encryption:
+    cis-aws: ["2.2.1"]
+    soc2: [CC6.7]
+    iso27001: [A.8.24]
+  aws-rds-public:
+    cis-aws: ["2.3.3"]
+    soc2: [CC6.6]
+    iso27001: [A.8.20, A.8.22]
+  aws-rds-encryption:
+    cis-aws: ["2.3.1"]
+    soc2: [CC6.7]
+    iso27001: [A.8.24]
+  aws-iam-wildcard-admin:
+    cis-aws: ["1.16"]
+    soc2: [CC6.3]
+    iso27001: [A.5.15, A.8.2]
+  aws-iam-passrole-wildcard:
+    soc2: [CC6.3]
+    iso27001: [A.8.2, A.5.18]
+  aws-iam-user-keys-no-mfa:
+    cis-aws: ["1.10"]
+    soc2: [CC6.1, CC6.2]
+    iso27001: [A.5.17, A.8.5]
+  aws-cloudtrail-multi-region:
+    cis-aws: ["3.1", "3.2"]
+    soc2: [CC7.2]
+    iso27001: [A.8.15, A.8.16]
+  aws-eks-public-endpoint:
+    soc2: [CC6.6]
+    iso27001: [A.8.20]
+  waiver-expired:
+    soc2: [CC8.1]
+    iso27001: [A.8.32]

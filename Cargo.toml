@@ -1,0 +1,31 @@
+[package]
+name = "guardrail"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Policy-as-code for Terraform plans, Kubernetes manifests and live AWS posture, with audit-ready compliance evidence"
+license = "Apache-2.0"
+readme = "README.md"
+keywords = ["policy-as-code", "terraform", "kubernetes", "compliance", "rego"]
+categories = ["command-line-utilities", "development-tools"]
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+percent-encoding = "2.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.11"
+thiserror = "2"
+yaml_serde = "0.10"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

@@ -1,5 +1,5 @@
-//! Runs guardrail against the scenario catalog (`scenarios/security/public-exposure`) and
-//! checks that, for every variant,
+//! Runs guardrail against the scenario catalog (`scenarios/security/public-exposure`
+//! and `scenarios/security/federated-trust-and-context`) and checks that, for every variant,
 //! the expected rule fires on the expected resource with the expected root cause (exposure path), at the expected effective severity, cites the expected
 //! evidence, and does not fire on the red-herring resources.
 
@@ -56,6 +56,11 @@ fn every_variant_is_detected_with_the_right_exposure_path() {
     check_scenario("public-exposure", 5);
 }
 
+#[test]
+fn federated_trust_and_context_variants_are_detected() {
+    check_scenario("federated-trust-and-context", 6);
+}
+
 fn check_scenario(id: &str, min_variants: usize) {
     let variants = variants(id);
     assert!(variants.len() >= min_variants);
@@ -102,7 +107,12 @@ fn check_scenario(id: &str, min_variants: usize) {
                 )
             });
         match expected["expected_severity"].as_str() {
-            Some(want) => assert_eq!(primary.severity.to_string(), want, "{variant}: severity"),
+            Some(want) => assert_eq!(
+                primary.severity.to_string(),
+                want,
+                "{variant}: effective severity ({:?})",
+                primary.severity_reason
+            ),
             None => assert!(
                 primary.severity >= Severity::High,
                 "{variant}: severity {}",
@@ -122,8 +132,9 @@ fn check_scenario(id: &str, min_variants: usize) {
 
         // Every piece of evidence the ground truth requires must be cited.
         let text = format!(
-            "{} {}",
+            "{} {} {}",
             primary.message,
+            primary.severity_reason.as_deref().unwrap_or_default(),
             primary
                 .evidence
                 .iter()
@@ -226,4 +237,41 @@ fn insecure_example_trips_every_builtin_rule() {
         })
         .collect();
     assert!(missing.is_empty(), "rules that never fired: {missing:?}");
+}
+
+#[test]
+fn imdsv1_severity_depends_on_exposure_context() {
+    let imds = |variant: &str, context: bool| {
+        let mut opts = ScanOptions::new(vec![
+            scenario("federated-trust-and-context")
+                .join("fixtures")
+                .join(variant),
+        ]);
+        opts.now = Utc.with_ymd_and_hms(2026, 12, 10, 12, 0, 0).unwrap();
+        opts.settings.context.escalate = context;
+        let report = scan(&opts).unwrap();
+        report
+            .findings
+            .into_iter()
+            .find(|f| f.rule_id == "aws-ec2-imdsv1")
+            .unwrap()
+    };
+    let exposed = imds("imdsv1-internet-facing", true);
+    let private = imds("imdsv1-private", true);
+    assert_eq!(exposed.base_severity, Severity::Medium);
+    assert_eq!(exposed.severity, Severity::Critical);
+    assert_eq!(private.base_severity, Severity::Medium);
+    assert_eq!(private.severity, Severity::Medium);
+    assert!(
+        private
+            .severity_reason
+            .as_deref()
+            .unwrap()
+            .starts_with("not escalated")
+    );
+    // With the context layer off, both report the base severity.
+    assert_eq!(
+        imds("imdsv1-internet-facing", false).severity,
+        Severity::Medium
+    );
 }

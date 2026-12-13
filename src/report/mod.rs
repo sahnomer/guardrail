@@ -40,8 +40,13 @@ impl ToolInfo {
 pub struct Finding {
     pub rule_id: String,
     pub title: String,
-    /// Drives exit codes and sorting.
+    /// Effective severity (after the exposure-context layer); drives exit codes and sorting.
     pub severity: Severity,
+    /// Severity the rule assigned before context was applied.
+    pub base_severity: Severity,
+    /// Why the effective severity differs from (or was kept at) the base severity.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub severity_reason: Option<String>,
     pub resource_id: String,
     pub resource_type: String,
     /// `terraform`, `kubernetes` or `aws`.

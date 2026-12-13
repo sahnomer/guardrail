@@ -98,6 +98,12 @@ mappings:
   aws-ec2-user-data-secrets:
     soc2: [CC6.1, CC6.7]
     iso27001: [A.5.17, A.8.24]
+  aws-iam-oidc-trust:
+    soc2: [CC6.1, CC6.3]
+    iso27001: [A.5.15, A.8.2]
+  aws-iam-role-trust-public:
+    soc2: [CC6.1, CC6.3]
+    iso27001: [A.5.15, A.8.2]
   aws-ebs-encryption:
     cis-aws: ["2.2.1"]
     soc2: [CC6.7]

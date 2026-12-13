@@ -5,8 +5,11 @@ mod compute;
 mod iam;
 mod network;
 mod s3;
+pub mod trust;
 
 use super::BuiltinRule;
+use crate::engine::Rule;
+use crate::settings::OidcSettings;
 
 pub fn rules() -> Vec<BuiltinRule> {
     let mut rules = s3::rules();
@@ -14,4 +17,9 @@ pub fn rules() -> Vec<BuiltinRule> {
     rules.extend(compute::rules());
     rules.extend(iam::rules());
     rules
+}
+
+/// Trust-policy rules (need settings).
+pub fn trust_rules(settings: &OidcSettings) -> Vec<Box<dyn Rule>> {
+    trust::rules(settings)
 }

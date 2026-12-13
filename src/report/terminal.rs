@@ -135,6 +135,14 @@ fn write_finding(out: &mut String, p: &Palette, f: &Finding) {
         p.dim(&loc)
     );
     let _ = writeln!(out, "         {} {}", p.dim("cause:   "), f.cause);
+    if let Some(reason) = &f.severity_reason {
+        let label = if f.severity == f.base_severity {
+            format!("{} (base)", f.severity.as_str())
+        } else {
+            format!("{} -> {}", f.base_severity.as_str(), f.severity.as_str())
+        };
+        let _ = writeln!(out, "         {} {label}: {reason}", p.dim("severity:"));
+    }
     let _ = writeln!(out, "         {}", f.message);
     for e in &f.evidence {
         let _ = writeln!(

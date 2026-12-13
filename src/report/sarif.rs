@@ -83,6 +83,8 @@ pub fn to_value(report: &Report) -> Value {
                 "properties": {
                     "cause": f.cause,
                     "severity": f.severity.as_str(),
+                    "baseSeverity": f.base_severity.as_str(),
+                    "severityReason": f.severity_reason,
                     "resourceType": f.resource_type,
                     "origin": f.origin,
                 }

@@ -70,6 +70,12 @@ struct ScanArgs {
     /// Extra control-mapping catalog layered over the built-in one.
     #[arg(long)]
     controls: Option<PathBuf>,
+    /// Settings file (YAML): OIDC subject allow-list, org-wide subject policy, context escalation.
+    #[arg(long)]
+    config: Option<PathBuf>,
+    /// Report base severities only (disable the exposure-context escalation layer).
+    #[arg(long)]
+    no_context: bool,
     /// Disable built-in rules (run only Rego policies).
     #[arg(long)]
     no_builtin: bool,
@@ -178,7 +184,15 @@ fn indent(s: &str) -> String {
 }
 
 fn run_scan(args: ScanArgs) -> anyhow::Result<u8> {
+    let mut settings = match &args.config {
+        Some(path) => guardrail::settings::Settings::from_file(path)?,
+        None => Default::default(),
+    };
+    if args.no_context {
+        settings.context.escalate = false;
+    }
     let opts = ScanOptions {
+        settings,
         paths: args.paths,
         aws_fixtures: args.aws_fixture,
         policy_paths: args.policy,

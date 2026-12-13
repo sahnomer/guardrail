@@ -14,12 +14,14 @@ pub use rule::{
     Severity, Violation,
 };
 
+use crate::context::Context;
 use crate::controls::ControlCatalog;
 use crate::input::InputFile;
 use crate::model::{Inventory, Location};
 use crate::report::{
     CheckResult, CheckStatus, Finding, FrameworkInfo, Report, ToolInfo, WaiverState,
 };
+use crate::settings::Settings;
 use crate::util::sha256_hex;
 use crate::waiver::{Waiver, WaiverRecord, WaiverStatus};
 
@@ -53,6 +55,8 @@ impl ScanContext {
 pub struct Engine {
     rules: Vec<Box<dyn Rule>>,
     catalog: ControlCatalog,
+    /// Apply the exposure-context escalation policy ([`crate::context`]).
+    context_escalation: bool,
 }
 
 impl Engine {
@@ -61,16 +65,28 @@ impl Engine {
         Self {
             rules: Vec::new(),
             catalog,
+            context_escalation: true,
         }
     }
 
-    /// An engine with every built-in rule registered.
+    /// An engine with every built-in rule registered (default settings).
     pub fn with_builtin_rules(catalog: ControlCatalog) -> Self {
+        Self::with_settings(catalog, &Settings::default())
+    }
+
+    /// An engine with every built-in rule registered, configured by `settings`.
+    pub fn with_settings(catalog: ControlCatalog, settings: &Settings) -> Self {
         let mut engine = Self::empty(catalog);
-        for rule in crate::rules::builtin() {
+        engine.context_escalation = settings.context.escalate;
+        for rule in crate::rules::builtin_with(settings) {
             engine.add_rule(rule).expect("built-in rule ids are unique");
         }
         engine
+    }
+
+    /// Turn the context escalation layer on or off.
+    pub fn set_context_escalation(&mut self, on: bool) {
+        self.context_escalation = on;
     }
 
     pub fn add_rule(&mut self, rule: Box<dyn Rule>) -> anyhow::Result<()> {
@@ -132,6 +148,7 @@ impl Engine {
         let mut findings = Vec::new();
         let mut evaluated: Vec<(String, String)> = Vec::new();
         let mut waiver_hits = vec![0usize; ctx.waivers.len()];
+        let context = Context::build(inventory);
 
         for rule in &self.rules {
             let meta = meta_by_id[rule.meta().id.as_str()];
@@ -149,6 +166,9 @@ impl Engine {
             );
             for v in outcome.violations {
                 let mut finding = build_finding(meta, v, inventory);
+                if self.context_escalation {
+                    apply_context(&context, &mut finding);
+                }
                 if let Some((idx, w)) = ctx
                     .waivers
                     .iter()
@@ -269,6 +289,8 @@ fn build_finding(meta: &RuleMeta, v: Violation, inventory: &Inventory) -> Findin
         rule_id: meta.id.clone(),
         title: meta.title.clone(),
         severity,
+        base_severity: severity,
+        severity_reason: None,
         resource_id: v.resource_id,
         resource_type: resource.map(|r| r.type_name.clone()).unwrap_or_default(),
         origin: resource
@@ -282,6 +304,20 @@ fn build_finding(meta: &RuleMeta, v: Violation, inventory: &Inventory) -> Findin
         controls: meta.controls.clone(),
         fingerprint,
         waiver: None,
+    }
+}
+
+/// Raise (or explicitly keep) a finding's severity from its exposure context.
+fn apply_context(context: &Context<'_>, f: &mut Finding) {
+    let Some(adj) = context.adjust(&f.cause, &f.resource_id, f.base_severity) else {
+        return;
+    };
+    f.severity = adj.severity;
+    f.severity_reason = Some(adj.reason);
+    for (key, value) in adj.evidence {
+        if !f.evidence.iter().any(|e| e.key == key) {
+            f.evidence.push(Evidence { key, value });
+        }
     }
 }
 

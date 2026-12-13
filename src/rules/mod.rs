@@ -35,12 +35,18 @@ impl Rule for BuiltinRule {
     }
 }
 
-/// Every built-in rule, in a stable order.
+/// Every built-in rule with default settings, in a stable order.
 pub fn builtin() -> Vec<Box<dyn Rule>> {
+    builtin_with(&crate::settings::Settings::default())
+}
+
+/// Every built-in rule, configured by `settings`, in a stable order.
+pub fn builtin_with(settings: &crate::settings::Settings) -> Vec<Box<dyn Rule>> {
     let mut rules: Vec<Box<dyn Rule>> = aws::rules()
         .into_iter()
         .map(|r| Box::new(r) as Box<dyn Rule>)
         .collect();
+    rules.extend(aws::trust_rules(&settings.oidc));
     rules.extend(
         k8s::rules()
             .into_iter()

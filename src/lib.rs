@@ -6,6 +6,7 @@
 //! against it, applies [`waiver`]s, and produces a [`report::Report`] that renders to terminal,
 //! JSON, SARIF, JUnit or a markdown evidence report.
 
+pub mod context;
 pub mod controls;
 pub mod engine;
 pub mod input;
@@ -14,6 +15,7 @@ pub mod policy_doc;
 pub mod rego;
 pub mod report;
 pub mod rules;
+pub mod settings;
 pub mod util;
 pub mod waiver;
 
@@ -26,6 +28,7 @@ use crate::controls::ControlCatalog;
 use crate::engine::{Engine, ScanContext};
 use crate::input::{InputKind, Loaded};
 use crate::report::Report;
+use crate::settings::Settings;
 
 /// Everything needed to run one scan. The CLI is a thin layer over this.
 #[derive(Debug, Clone)]
@@ -44,6 +47,8 @@ pub struct ScanOptions {
     pub only: Vec<String>,
     /// Rule ids or globs to drop.
     pub skip: Vec<String>,
+    /// Rule settings and the context escalation switch (`--config`).
+    pub settings: Settings,
     pub now: DateTime<Utc>,
 }
 
@@ -58,6 +63,7 @@ impl Default for ScanOptions {
             builtin_rules: true,
             only: Vec::new(),
             skip: Vec::new(),
+            settings: Settings::default(),
             now: Utc::now(),
         }
     }
@@ -79,9 +85,11 @@ pub fn build_engine(opts: &ScanOptions) -> anyhow::Result<Engine> {
         catalog.merge(ControlCatalog::from_file(path)?);
     }
     let mut engine = if opts.builtin_rules {
-        Engine::with_builtin_rules(catalog)
+        Engine::with_settings(catalog, &opts.settings)
     } else {
-        Engine::empty(catalog)
+        let mut e = Engine::empty(catalog);
+        e.set_context_escalation(opts.settings.context.escalate);
+        e
     };
     engine.load_rego(&opts.policy_paths)?;
     let matches = |id: &str, pats: &[String]| pats.iter().any(|p| util::wildcard_match(p, id));

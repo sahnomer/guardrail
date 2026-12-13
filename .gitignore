@@ -1,4 +1,9 @@
 /target
+.DS_Store
 *.sarif
 junit.xml
 evidence.md
+# report / snapshot outputs written at the repo root by README commands and the collector
+/guardrail.json
+/aws.json
+/snapshot.json

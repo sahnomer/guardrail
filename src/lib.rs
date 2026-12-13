@@ -2,7 +2,7 @@
 //! producing audit-ready compliance evidence.
 //!
 //! Pipeline: **inputs** ([`input`]) are normalised into one [`model::Inventory`]; the
-//! [`engine::Engine`] runs built-in Rust rules ([`rules`])
+//! [`engine::Engine`] runs built-in Rust rules ([`rules`]) and user Rego policies ([`rego`])
 //! against it, applies [`waiver`]s, and produces a [`report::Report`] that renders to terminal,
 //! JSON, SARIF, JUnit or a markdown evidence report.
 
@@ -11,6 +11,7 @@ pub mod engine;
 pub mod input;
 pub mod model;
 pub mod policy_doc;
+pub mod rego;
 pub mod report;
 pub mod rules;
 pub mod util;
@@ -33,9 +34,12 @@ pub struct ScanOptions {
     pub paths: Vec<PathBuf>,
     /// Files that are always treated as AWS posture snapshots.
     pub aws_fixtures: Vec<PathBuf>,
+    /// Rego policy files or directories.
+    pub policy_paths: Vec<PathBuf>,
     pub waivers: Option<PathBuf>,
     /// Extra control catalog layered over the built-in mappings.
     pub controls: Option<PathBuf>,
+    pub builtin_rules: bool,
     /// Rule ids or globs to keep (empty = all).
     pub only: Vec<String>,
     /// Rule ids or globs to drop.
@@ -48,8 +52,10 @@ impl Default for ScanOptions {
         Self {
             paths: Vec::new(),
             aws_fixtures: Vec::new(),
+            policy_paths: Vec::new(),
             waivers: None,
             controls: None,
+            builtin_rules: true,
             only: Vec::new(),
             skip: Vec::new(),
             now: Utc::now(),
@@ -72,7 +78,12 @@ pub fn build_engine(opts: &ScanOptions) -> anyhow::Result<Engine> {
     if let Some(path) = &opts.controls {
         catalog.merge(ControlCatalog::from_file(path)?);
     }
-    let mut engine = Engine::with_builtin_rules(catalog);
+    let mut engine = if opts.builtin_rules {
+        Engine::with_builtin_rules(catalog)
+    } else {
+        Engine::empty(catalog)
+    };
+    engine.load_rego(&opts.policy_paths)?;
     let matches = |id: &str, pats: &[String]| pats.iter().any(|p| util::wildcard_match(p, id));
     engine.retain(|m| {
         (opts.only.is_empty() || matches(&m.id, &opts.only)) && !matches(&m.id, &opts.skip)

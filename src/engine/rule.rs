@@ -267,7 +267,8 @@ impl Outcome {
     }
 }
 
-/// A policy. Implement this to add a built-in rule.
+/// A policy. Implement this to add a built-in rule; users who prefer not to write Rust can drop
+/// a Rego file in a policy directory instead (see [`crate::rego`]).
 pub trait Rule: Send + Sync {
     fn meta(&self) -> &RuleMeta;
 

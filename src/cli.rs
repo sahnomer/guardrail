@@ -35,9 +35,16 @@ enum Command {
     Rules {
         #[arg(long, value_enum, default_value_t = ListFormat::Table)]
         format: ListFormat,
+        /// Also load Rego policies from these paths.
+        #[arg(short = 'p', long = "policy")]
+        policy: Vec<PathBuf>,
     },
     /// Show rationale, remediation snippet and control mappings for one rule.
-    Explain { rule_id: String },
+    Explain {
+        rule_id: String,
+        #[arg(short = 'p', long = "policy")]
+        policy: Vec<PathBuf>,
+    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -54,12 +61,18 @@ struct ScanArgs {
     /// AWS posture snapshot (aws.json) to evaluate as live posture.
     #[arg(long)]
     aws_fixture: Vec<PathBuf>,
+    /// Rego policy file or directory (repeatable).
+    #[arg(short = 'p', long = "policy")]
+    policy: Vec<PathBuf>,
     /// Waivers file (YAML) with justification and expiry per exception.
     #[arg(short, long)]
     waivers: Option<PathBuf>,
     /// Extra control-mapping catalog layered over the built-in one.
     #[arg(long)]
     controls: Option<PathBuf>,
+    /// Disable built-in rules (run only Rego policies).
+    #[arg(long)]
+    no_builtin: bool,
     /// Only run these rule ids (comma-separated, globs allowed).
     #[arg(long, value_delimiter = ',')]
     only: Vec<String>,
@@ -108,8 +121,11 @@ pub fn run() -> ExitCode {
 fn dispatch(cli: Cli) -> anyhow::Result<u8> {
     match cli.command {
         Command::Scan(args) => run_scan(*args),
-        Command::Rules { format } => {
-            let engine = build_engine(&ScanOptions::default())?;
+        Command::Rules { format, policy } => {
+            let engine = build_engine(&ScanOptions {
+                policy_paths: policy,
+                ..Default::default()
+            })?;
             let rules = engine.rules();
             match format {
                 ListFormat::Json => println!("{}", serde_json::to_string_pretty(&rules)?),
@@ -126,8 +142,11 @@ fn dispatch(cli: Cli) -> anyhow::Result<u8> {
             }
             Ok(EXIT_OK)
         }
-        Command::Explain { rule_id } => {
-            let engine = build_engine(&ScanOptions::default())?;
+        Command::Explain { rule_id, policy } => {
+            let engine = build_engine(&ScanOptions {
+                policy_paths: policy,
+                ..Default::default()
+            })?;
             let Some(r) = engine.rules().into_iter().find(|r| r.id == rule_id) else {
                 bail!("unknown rule `{rule_id}` (see `guardrail rules`)");
             };
@@ -162,8 +181,10 @@ fn run_scan(args: ScanArgs) -> anyhow::Result<u8> {
     let opts = ScanOptions {
         paths: args.paths,
         aws_fixtures: args.aws_fixture,
+        policy_paths: args.policy,
         waivers: args.waivers,
         controls: args.controls,
+        builtin_rules: !args.no_builtin,
         only: args.only,
         skip: args.skip,
         now: args.now.unwrap_or_else(Utc::now),

@@ -4,6 +4,7 @@
 mod rule;
 
 use std::collections::{BTreeMap, HashSet};
+use std::path::PathBuf;
 
 use anyhow::bail;
 use chrono::{DateTime, Utc};
@@ -79,6 +80,21 @@ impl Engine {
         }
         self.rules.push(rule);
         Ok(())
+    }
+
+    /// Load every `*.rego` file under the given files/directories as user policies.
+    pub fn load_rego(&mut self, paths: &[PathBuf]) -> anyhow::Result<usize> {
+        if paths.is_empty() {
+            return Ok(0);
+        }
+        let policies = crate::rego::load(paths)?;
+        let n = policies.len();
+        for p in policies {
+            self.catalog
+                .add_rule_mapping(&p.meta().id, p.declared_controls());
+            self.add_rule(Box::new(p))?;
+        }
+        Ok(n)
     }
 
     /// Keep only rules for which `keep` returns true (used by `--only` / `--skip`).

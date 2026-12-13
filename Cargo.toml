@@ -19,11 +19,15 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "serd
 clap = { version = "4.6", features = ["derive"] }
 ipnet = "2.12"
 percent-encoding = "2.3"
+regorus = { version = "0.15", default-features = false, features = ["arc", "std", "net", "regex", "glob", "time", "semver", "base64", "yaml"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.11"
 thiserror = "2"
 yaml_serde = "0.10"
+
+[dev-dependencies]
+tempfile = "3"
 
 [profile.release]
 lto = "thin"

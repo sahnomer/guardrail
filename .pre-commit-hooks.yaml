@@ -1,0 +1,16 @@
+# Hooks published by this repository (https://pre-commit.com/#creating-new-hooks).
+- id: guardrail-k8s
+  name: guardrail (Kubernetes manifests)
+  description: Policy-as-code checks for Kubernetes / Helm / Kustomize YAML
+  entry: guardrail scan --no-color
+  language: rust
+  files: \.(ya?ml)$
+  exclude: (^|/)(values|Chart|kustomization)\.ya?ml$
+
+- id: guardrail-plan
+  name: guardrail (Terraform plan JSON)
+  description: Policy-as-code checks for `terraform show -json` output
+  entry: guardrail scan --no-color
+  language: rust
+  files: (^|/)(terraform-)?plan\.json$
+  pass_filenames: true

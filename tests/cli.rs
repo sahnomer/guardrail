@@ -1,6 +1,6 @@
 //! End-to-end tests of the `guardrail` binary: exit codes, output formats, waivers and Rego.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use serde_json::Value;
@@ -327,4 +327,15 @@ fn rules_and_explain_commands() {
     assert!(text.contains("cis-aws 5.2"));
 
     assert_eq!(guardrail(&["explain", "nope"]).status.code(), Some(2));
+}
+
+#[test]
+fn ci_examples_exist() {
+    for f in [
+        "examples/ci/github-actions.yml",
+        "examples/ci/pre-commit-config.yaml",
+        ".pre-commit-hooks.yaml",
+    ] {
+        assert!(Path::new(&root().join(f)).exists(), "{f} missing");
+    }
 }

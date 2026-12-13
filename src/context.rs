@@ -762,7 +762,8 @@ impl<'a> Context<'a> {
     /// Apply the escalation policy for `cause` to a finding on `resource_id` with severity
     /// `base`. `None` when the cause is not context-sensitive.
     pub fn adjust(&self, cause: &str, resource_id: &str, base: Severity) -> Option<Adjustment> {
-        let (_, policy) = ESCALATIONS.iter().find(|(c, _)| *c == cause)?;
+        let canonical = crate::causes::canonical(cause);
+        let (_, policy) = ESCALATIONS.iter().find(|(c, _)| *c == canonical)?;
         let resource = self.inv.get(resource_id)?;
         match policy {
             Escalation::CredentialTheft | Escalation::ExposedSecret => {
@@ -987,7 +988,7 @@ mod tests {
         let ctx = Context::build(&inv);
         let adj = ctx
             .adjust(
-                "ec2-imdsv1-enabled",
+                "imdsv1-enabled",
                 "aws_launch_template.edge",
                 Severity::Medium,
             )

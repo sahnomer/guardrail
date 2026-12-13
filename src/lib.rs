@@ -6,6 +6,7 @@
 //! against it, applies [`waiver`]s, and produces a [`report::Report`] that renders to terminal,
 //! JSON, SARIF, JUnit or a markdown evidence report.
 
+pub mod causes;
 pub mod context;
 pub mod controls;
 pub mod engine;

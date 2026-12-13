@@ -54,6 +54,10 @@ pub struct Finding {
     pub location: Location,
     /// Root cause / exposure path slug (e.g. `s3-public-bucket-policy`).
     pub cause: String,
+    /// Other slugs this cause answers to (renamed spellings, broader categories); see
+    /// [`crate::causes`].
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub cause_aliases: Vec<String>,
     pub message: String,
     pub evidence: Vec<Evidence>,
     pub remediation: Remediation,
@@ -70,9 +74,13 @@ impl Finding {
         !matches!(&self.waiver, Some(w) if !w.expired)
     }
 
-    /// Does this finding's cause match `expected` (case-insensitive)?
+    /// Does this finding's cause match `expected` exactly, by alias or by a broader category?
     pub fn cause_matches(&self, expected: &str) -> bool {
         self.cause.eq_ignore_ascii_case(expected)
+            || self
+                .cause_aliases
+                .iter()
+                .any(|a| a.eq_ignore_ascii_case(expected))
     }
 
     pub fn evidence_value(&self, key: &str) -> Option<&str> {

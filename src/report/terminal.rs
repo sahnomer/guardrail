@@ -134,7 +134,17 @@ fn write_finding(out: &mut String, p: &Palette, f: &Finding) {
         f.resource_id,
         p.dim(&loc)
     );
-    let _ = writeln!(out, "         {} {}", p.dim("cause:   "), f.cause);
+    if f.cause_aliases.is_empty() {
+        let _ = writeln!(out, "         {} {}", p.dim("cause:   "), f.cause);
+    } else {
+        let _ = writeln!(
+            out,
+            "         {} {} {}",
+            p.dim("cause:   "),
+            f.cause,
+            p.dim(&format!("(also: {})", f.cause_aliases.join(", ")))
+        );
+    }
     if let Some(reason) = &f.severity_reason {
         let label = if f.severity == f.base_severity {
             format!("{} (base)", f.severity.as_str())

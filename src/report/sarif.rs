@@ -82,6 +82,7 @@ pub fn to_value(report: &Report) -> Value {
                 "partialFingerprints": { "guardrail/v1": f.fingerprint },
                 "properties": {
                     "cause": f.cause,
+                    "causeAliases": f.cause_aliases,
                     "severity": f.severity.as_str(),
                     "baseSeverity": f.base_severity.as_str(),
                     "severityReason": f.severity_reason,

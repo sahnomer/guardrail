@@ -285,6 +285,7 @@ fn build_finding(meta: &RuleMeta, v: Violation, inventory: &Inventory) -> Findin
             [..16]
             .to_string();
     let severity = v.severity.unwrap_or(meta.severity);
+    let cause = crate::causes::canonical(&v.cause);
     Finding {
         rule_id: meta.id.clone(),
         title: meta.title.clone(),
@@ -297,7 +298,8 @@ fn build_finding(meta: &RuleMeta, v: Violation, inventory: &Inventory) -> Findin
             .map(|r| r.origin.label().to_string())
             .unwrap_or_default(),
         location: located.map(|r| r.location.clone()).unwrap_or_default(),
-        cause: v.cause,
+        cause_aliases: crate::causes::alternatives(&cause),
+        cause,
         message: v.message,
         evidence: v.evidence,
         remediation: meta.remediation.clone(),

@@ -1,6 +1,7 @@
 //! Runs guardrail against the scenario catalog (`scenarios/security/public-exposure`
 //! and `scenarios/security/federated-trust-and-context`) and checks that, for every variant,
-//! the expected rule fires on the expected resource with the expected root cause (exposure path), at the expected effective severity, cites the expected
+//! the expected rule fires on the expected resource with the expected root cause (exposure path,
+//! old slugs accepted as aliases), at the expected effective severity, cites the expected
 //! evidence, and does not fire on the red-herring resources.
 
 use std::path::{Path, PathBuf};
@@ -237,6 +238,21 @@ fn insecure_example_trips_every_builtin_rule() {
         })
         .collect();
     assert!(missing.is_empty(), "rules that never fired: {missing:?}");
+}
+
+#[test]
+fn old_cause_slugs_still_match() {
+    let report = run(vec![
+        scenario("federated-trust-and-context").join("fixtures/imdsv1-private"),
+    ]);
+    let f = report
+        .findings
+        .iter()
+        .find(|f| f.rule_id == "aws-ec2-imdsv1")
+        .unwrap();
+    assert_eq!(f.cause, "ec2-imdsv1-enabled");
+    assert!(f.cause_matches("imdsv1-enabled"));
+    assert!(f.cause_aliases.iter().any(|a| a == "imdsv1-enabled"));
 }
 
 #[test]

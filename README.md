@@ -52,6 +52,17 @@ Rules also avoid well-known false positives:
 - A negated condition (`StringNotEquals ...:sub`) does not pin the subject, and `StringEquals` with `*` is a literal string, not a wildcard. `StringLike` with a wildcard after the owner (`repo:acme/app:*`) is repo-wide and accepted; a wildcard in the owner/org/namespace part is not.
 - Only live posture can prove that something is *absent* (e.g. "no CloudTrail trail"). A Terraform plan only shows what it manages.
 
+## Cause slugs and aliases
+
+Cause slugs are a shared vocabulary with other tools built against the same scenario catalog (scenario `root_cause_category`).
+[`src/causes.rs`](src/causes.rs) registers every slug guardrail emits with its **aliases** (older or
+other-tool names, e.g. `imdsv1-enabled` for `ec2-imdsv1-enabled`, `eks-public-endpoint` for
+`eks-public-endpoint-unrestricted`) and **broader** categories (e.g. `sg-world-cidr` is a
+`security-group-misconfiguration`). Findings carry `cause` (canonical) plus `cause_aliases`
+(JSON, SARIF `causeAliases`, and `cause: X (also: ...)` in the terminal), so a consumer that expects
+either name matches. `guardrail causes [--format json]` lists the table; a unit test fails if a
+rule emits an unregistered slug.
+
 ## Exposure context: base vs effective severity
 
 A rule's severity is the **base** severity: the risk of the setting on its own. The context layer
@@ -178,6 +189,7 @@ kustomize build overlays/prod > rendered.yaml
 | `--fail-on SEV` | `info`/`low`/`medium`/`high` (default)/`critical`/`none` (compared with the effective severity) |
 | `--config FILE` | Settings YAML (OIDC subject allow-list and org-wide policy, context layer); see below |
 | `--no-context` | Report base severities only (no exposure-context escalation) |
+| `causes` | List cause slugs with aliases and broader categories (`--format json`) |
 
 Settings file (all keys optional):
 
@@ -374,6 +386,7 @@ src/
   engine/            Rule trait, RuleMeta, Severity, Engine (waivers, results, fingerprints)
   rules/             aws/{s3,network,compute,iam,trust}.rs · k8s/mod.rs · net.rs (CIDR/prefix-list analysis)
   context.rs         exposure context: internet exposure + role privilege -> effective severity
+  causes.rs          cause slug registry (aliases, broader categories)
   settings.rs        --config settings (OIDC allow-list, context layer)
   rego.rs            Rego policies via regorus
   controls.rs        control catalog (data/controls.yaml)

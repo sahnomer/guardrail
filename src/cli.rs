@@ -39,6 +39,11 @@ enum Command {
         #[arg(short = 'p', long = "policy")]
         policy: Vec<PathBuf>,
     },
+    /// List root-cause (`cause`) slugs with their aliases and broader categories.
+    Causes {
+        #[arg(long, value_enum, default_value_t = ListFormat::Table)]
+        format: ListFormat,
+    },
     /// Show rationale, remediation snippet and control mappings for one rule.
     Explain {
         rule_id: String,
@@ -143,6 +148,25 @@ fn dispatch(cli: Cli) -> anyhow::Result<u8> {
                             guardrail::engine::RuleSource::Rego { .. } => "rego",
                         };
                         println!("{:<30} {:<9} {:<9} {}", r.id, r.severity, source, r.title);
+                    }
+                }
+            }
+            Ok(EXIT_OK)
+        }
+        Command::Causes { format } => {
+            match format {
+                ListFormat::Json => println!(
+                    "{}",
+                    serde_json::to_string_pretty(guardrail::causes::CAUSES)?
+                ),
+                ListFormat::Table => {
+                    for c in guardrail::causes::CAUSES {
+                        let mut also: Vec<&str> = c.aliases.to_vec();
+                        also.extend(c.broader);
+                        println!("{:<44} {}", c.slug, c.description);
+                        if !also.is_empty() {
+                            println!("{:<44} also: {}", "", also.join(", "));
+                        }
                     }
                 }
             }

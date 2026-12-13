@@ -3,7 +3,8 @@
 //!
 //! Pipeline: **inputs** ([`input`]) are normalised into one [`model::Inventory`]; the
 //! [`engine::Engine`] runs built-in Rust rules ([`rules`])
-//! against it, applies [`waiver`]s, and produces a [`report::Report`].
+//! against it, applies [`waiver`]s, and produces a [`report::Report`] that renders to terminal,
+//! JSON, SARIF, JUnit or a markdown evidence report.
 
 pub mod controls;
 pub mod engine;
@@ -25,7 +26,7 @@ use crate::engine::{Engine, ScanContext};
 use crate::input::{InputKind, Loaded};
 use crate::report::Report;
 
-/// Everything needed to run one scan.
+/// Everything needed to run one scan. The CLI is a thin layer over this.
 #[derive(Debug, Clone)]
 pub struct ScanOptions {
     /// Files or directories; each file is sniffed (plan JSON, manifests, aws.json).

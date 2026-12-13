@@ -1,5 +1,10 @@
 //! Scan results and their renderings (terminal, JSON, SARIF, JUnit, compliance evidence).
 
+pub mod evidence;
+pub mod junit;
+pub mod sarif;
+pub mod terminal;
+
 use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
@@ -212,5 +217,28 @@ impl fmt::Display for FailOn {
             Some(s) => write!(f, "{s}"),
             None => f.write_str("none"),
         }
+    }
+}
+
+/// Output formats.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Format {
+    Terminal,
+    Json,
+    Sarif,
+    Junit,
+    /// Markdown compliance evidence report.
+    Evidence,
+}
+
+impl Report {
+    pub fn render(&self, format: Format, color: bool) -> anyhow::Result<String> {
+        Ok(match format {
+            Format::Terminal => terminal::render(self, color),
+            Format::Json => self.to_json()?,
+            Format::Sarif => sarif::render(self)?,
+            Format::Junit => junit::render(self),
+            Format::Evidence => evidence::render(self),
+        })
     }
 }

@@ -28,7 +28,7 @@ use crate::report::Report;
 /// Everything needed to run one scan.
 #[derive(Debug, Clone)]
 pub struct ScanOptions {
-    /// Files or directories; each file is sniffed (Terraform plan JSON).
+    /// Files or directories; each file is sniffed (plan JSON, manifests).
     pub paths: Vec<PathBuf>,
     pub waivers: Option<PathBuf>,
     /// Extra control catalog layered over the built-in mappings.
@@ -85,7 +85,7 @@ pub fn scan(opts: &ScanOptions) -> anyhow::Result<Report> {
     ctx.warnings = std::mem::take(&mut loaded.warnings);
     if loaded.inputs.is_empty() {
         ctx.warnings
-            .push("no supported inputs found (Terraform plan JSON)".into());
+            .push("no supported inputs found (Terraform plan JSON, Kubernetes YAML)".into());
     }
     if let Some(path) = &opts.waivers {
         ctx.waivers = waiver::load(path).with_context(|| "loading waivers")?;

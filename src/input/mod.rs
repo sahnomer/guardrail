@@ -4,6 +4,7 @@
 //! to the matching loader; files that are none of the supported kinds (READMEs, `values.yaml`,
 //! waiver files...) are skipped silently.
 
+pub mod kubernetes;
 pub mod terraform;
 
 use std::fmt;
@@ -19,12 +20,14 @@ use crate::util::sha256_hex;
 #[serde(rename_all = "kebab-case")]
 pub enum InputKind {
     TerraformPlan,
+    Kubernetes,
 }
 
 impl fmt::Display for InputKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             InputKind::TerraformPlan => "terraform-plan",
+            InputKind::Kubernetes => "kubernetes",
         })
     }
 }
@@ -97,6 +100,8 @@ pub fn load_file(path: &Path, kind: Option<InputKind>, loaded: &mut Loaded) -> a
     let resources = match kind {
         InputKind::TerraformPlan => terraform::load(&text, &shown)
             .with_context(|| format!("loading Terraform plan {shown}"))?,
+        InputKind::Kubernetes => kubernetes::load(&text, &shown)
+            .with_context(|| format!("loading Kubernetes manifests {shown}"))?,
     };
     loaded.push(path, kind, &bytes, resources);
     Ok(())
@@ -115,7 +120,10 @@ fn collect_files(path: &Path, out: &mut Vec<PathBuf>) -> anyhow::Result<()> {
         }
         if p.is_dir() {
             collect_files(&p, out)?;
-        } else if p.extension().and_then(|e| e.to_str()) == Some("json") {
+        } else if matches!(
+            p.extension().and_then(|e| e.to_str()),
+            Some("json" | "yaml" | "yml")
+        ) {
             out.push(p);
         }
     }
@@ -125,13 +133,23 @@ fn collect_files(path: &Path, out: &mut Vec<PathBuf>) -> anyhow::Result<()> {
 /// Decide what kind of input a file is from its content.
 pub fn sniff(path: &Path, text: &str) -> Option<InputKind> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-    if ext != "json" {
-        return None;
+    match ext {
+        "json" => {
+            let v: serde_json::Value = serde_json::from_str(text).ok()?;
+            let obj = v.as_object()?;
+            if obj.contains_key("resource_changes") || obj.contains_key("planned_values") {
+                Some(InputKind::TerraformPlan)
+            } else if obj.get("kind").and_then(|k| k.as_str()).is_some()
+                && obj.contains_key("apiVersion")
+            {
+                Some(InputKind::Kubernetes)
+            } else {
+                None
+            }
+        }
+        "yaml" | "yml" => kubernetes::looks_like_manifests(text).then_some(InputKind::Kubernetes),
+        _ => None,
     }
-    let v: serde_json::Value = serde_json::from_str(text).ok()?;
-    let obj = v.as_object()?;
-    (obj.contains_key("resource_changes") || obj.contains_key("planned_values"))
-        .then_some(InputKind::TerraformPlan)
 }
 
 fn display_path(path: &Path) -> String {

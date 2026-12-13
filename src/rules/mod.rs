@@ -5,6 +5,7 @@
 //! adding a *user* rule needs no Rust at all (drop a `.rego` file into a policy directory).
 
 pub mod aws;
+pub mod k8s;
 pub mod net;
 
 use crate::engine::{Outcome, Rule, RuleMeta};
@@ -36,10 +37,16 @@ impl Rule for BuiltinRule {
 
 /// Every built-in rule, in a stable order.
 pub fn builtin() -> Vec<Box<dyn Rule>> {
-    aws::rules()
+    let mut rules: Vec<Box<dyn Rule>> = aws::rules()
         .into_iter()
         .map(|r| Box::new(r) as Box<dyn Rule>)
-        .collect()
+        .collect();
+    rules.extend(
+        k8s::rules()
+            .into_iter()
+            .map(|r| Box::new(r) as Box<dyn Rule>),
+    );
+    rules
 }
 
 #[cfg(test)]
@@ -119,6 +126,6 @@ mod tests {
                 m.id
             );
         }
-        assert!(rules.len() >= 10);
+        assert!(rules.len() >= 20);
     }
 }

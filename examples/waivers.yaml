@@ -1,0 +1,15 @@
+# Time-boxed, justified exceptions. Expired waivers stop suppressing AND fail the scan.
+waivers:
+  - id: RISK-142
+    rule: aws-s3-public-bucket
+    resource: aws_s3_bucket.public_site
+    justification: Static marketing site; content is public by design. Moving to CloudFront + OAC in Q1.
+    approved_by: security@example.com
+    ticket: SEC-2291
+    expires: 2027-03-31
+  - id: RISK-077
+    rule: k8s-host-access
+    resource: DaemonSet/monitoring/node-agent
+    justification: Node monitoring agent needs host network and PID namespaces; vendor fix pending.
+    approved_by: platform-lead@example.com
+    expires: 2026-11-30

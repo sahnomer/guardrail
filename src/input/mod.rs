@@ -4,6 +4,7 @@
 //! to the matching loader; files that are none of the supported kinds (READMEs, `values.yaml`,
 //! waiver files...) are skipped silently.
 
+pub mod aws;
 pub mod kubernetes;
 pub mod terraform;
 
@@ -21,6 +22,7 @@ use crate::util::sha256_hex;
 pub enum InputKind {
     TerraformPlan,
     Kubernetes,
+    AwsPosture,
 }
 
 impl fmt::Display for InputKind {
@@ -28,6 +30,7 @@ impl fmt::Display for InputKind {
         f.write_str(match self {
             InputKind::TerraformPlan => "terraform-plan",
             InputKind::Kubernetes => "kubernetes",
+            InputKind::AwsPosture => "aws-posture",
         })
     }
 }
@@ -102,6 +105,13 @@ pub fn load_file(path: &Path, kind: Option<InputKind>, loaded: &mut Loaded) -> a
             .with_context(|| format!("loading Terraform plan {shown}"))?,
         InputKind::Kubernetes => kubernetes::load(&text, &shown)
             .with_context(|| format!("loading Kubernetes manifests {shown}"))?,
+        InputKind::AwsPosture => {
+            let posture = aws::FixturePosture::parse(&text)
+                .with_context(|| format!("loading AWS posture fixture {shown}"))?;
+            let collected = aws::collect(&posture, &shown)?;
+            loaded.warnings.extend(collected.warnings);
+            collected.resources
+        }
     };
     loaded.push(path, kind, &bytes, resources);
     Ok(())
@@ -139,6 +149,8 @@ pub fn sniff(path: &Path, text: &str) -> Option<InputKind> {
             let obj = v.as_object()?;
             if obj.contains_key("resource_changes") || obj.contains_key("planned_values") {
                 Some(InputKind::TerraformPlan)
+            } else if obj.keys().any(|k| aws::is_operation_key(k)) {
+                Some(InputKind::AwsPosture)
             } else if obj.get("kind").and_then(|k| k.as_str()).is_some()
                 && obj.contains_key("apiVersion")
             {

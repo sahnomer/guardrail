@@ -22,14 +22,16 @@ use chrono::{DateTime, Utc};
 
 use crate::controls::ControlCatalog;
 use crate::engine::{Engine, ScanContext};
-use crate::input::Loaded;
+use crate::input::{InputKind, Loaded};
 use crate::report::Report;
 
 /// Everything needed to run one scan.
 #[derive(Debug, Clone)]
 pub struct ScanOptions {
-    /// Files or directories; each file is sniffed (plan JSON, manifests).
+    /// Files or directories; each file is sniffed (plan JSON, manifests, aws.json).
     pub paths: Vec<PathBuf>,
+    /// Files that are always treated as AWS posture snapshots.
+    pub aws_fixtures: Vec<PathBuf>,
     pub waivers: Option<PathBuf>,
     /// Extra control catalog layered over the built-in mappings.
     pub controls: Option<PathBuf>,
@@ -44,6 +46,7 @@ impl Default for ScanOptions {
     fn default() -> Self {
         Self {
             paths: Vec::new(),
+            aws_fixtures: Vec::new(),
             waivers: None,
             controls: None,
             only: Vec::new(),
@@ -80,12 +83,16 @@ pub fn build_engine(opts: &ScanOptions) -> anyhow::Result<Engine> {
 pub fn scan(opts: &ScanOptions) -> anyhow::Result<Report> {
     let engine = build_engine(opts)?;
     let mut loaded: Loaded = input::load_paths(&opts.paths)?;
+    for f in &opts.aws_fixtures {
+        input::load_file(f, Some(InputKind::AwsPosture), &mut loaded)?;
+    }
     let mut ctx = ScanContext::new(opts.now);
     ctx.input_hash = loaded.input_hash();
     ctx.warnings = std::mem::take(&mut loaded.warnings);
     if loaded.inputs.is_empty() {
-        ctx.warnings
-            .push("no supported inputs found (Terraform plan JSON, Kubernetes YAML)".into());
+        ctx.warnings.push(
+            "no supported inputs found (Terraform plan JSON, Kubernetes YAML, aws.json)".into(),
+        );
     }
     if let Some(path) = &opts.waivers {
         ctx.waivers = waiver::load(path).with_context(|| "loading waivers")?;

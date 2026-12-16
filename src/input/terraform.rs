@@ -216,10 +216,10 @@ impl ConfigIndex {
     /// Every resource referenced anywhere under `attr` (including nested blocks).
     fn refs_under(&self, config_addr: &str, attr: &str) -> Vec<String> {
         let mut out = Vec::new();
-        if let Some((prefix, e)) = self.exprs.get(config_addr) {
-            if let Some(v) = e.get(attr) {
-                collect_refs(v, prefix, &mut out);
-            }
+        if let Some((prefix, e)) = self.exprs.get(config_addr)
+            && let Some(v) = e.get(attr)
+        {
+            collect_refs(v, prefix, &mut out);
         }
         out
     }
@@ -247,10 +247,10 @@ fn collect_refs(v: &Value, prefix: &str, out: &mut Vec<String>) {
                         .flatten()
                         .filter_map(Value::as_str)
                     {
-                        if let Some(n) = normalize_ref(r, prefix) {
-                            if !out.contains(&n) {
-                                out.push(n);
-                            }
+                        if let Some(n) = normalize_ref(r, prefix)
+                            && !out.contains(&n)
+                        {
+                            out.push(n);
                         }
                     }
                 } else {
@@ -1154,10 +1154,8 @@ impl Loader<'_> {
                 for route in array(&p.after, "route") {
                     let default = s(route, "cidr_block") == Some("0.0.0.0/0")
                         || s(route, "ipv6_cidr_block") == Some("::/0");
-                    if default {
-                        if let Some(c) = classify(p, route, "route") {
-                            entry.push(c);
-                        }
+                    if default && let Some(c) = classify(p, route, "route") {
+                        entry.push(c);
                     }
                 }
             }
@@ -1220,11 +1218,11 @@ impl Loader<'_> {
                 continue;
             };
             let subnets = self.targets(a, "subnet_id", &["aws_subnet"], &["id"]);
-            if subnets.is_empty() {
-                if let Some(id) = a.str("subnet_id") {
-                    assoc.insert(id.to_string(), routing.clone());
-                    external.push((t, id.to_string()));
-                }
+            if subnets.is_empty()
+                && let Some(id) = a.str("subnet_id")
+            {
+                assoc.insert(id.to_string(), routing.clone());
+                external.push((t, id.to_string()));
             }
             for sn in subnets {
                 assoc.insert(self.planned[sn].address.clone(), routing.clone());
@@ -1521,10 +1519,10 @@ impl Loader<'_> {
             return PolicySource::Known(Box::new(doc), format!("{}.{attr}", p.address));
         }
         for r in self.config.refs_under(&p.config_addr, attr) {
-            if r.contains("data.aws_iam_policy_document.") {
-                if let Some((doc, src)) = self.policy_document_data(&r, p.index_key.as_deref()) {
-                    return PolicySource::Known(Box::new(doc), src);
-                }
+            if r.contains("data.aws_iam_policy_document.")
+                && let Some((doc, src)) = self.policy_document_data(&r, p.index_key.as_deref())
+            {
+                return PolicySource::Known(Box::new(doc), src);
             }
         }
         if p.is_unknown(attr) {
@@ -1539,10 +1537,10 @@ impl Loader<'_> {
         addr: &str,
         key: Option<&str>,
     ) -> Option<(PolicyDocument, String)> {
-        if let Some(values) = self.prior_data.get(addr) {
-            if let Some(doc) = values.get("json").and_then(PolicyDocument::from_value) {
-                return Some((doc, format!("{addr}.json")));
-            }
+        if let Some(values) = self.prior_data.get(addr)
+            && let Some(doc) = values.get("json").and_then(PolicyDocument::from_value)
+        {
+            return Some((doc, format!("{addr}.json")));
         }
         let candidates: Vec<&Planned> =
             self.data.iter().filter(|d| d.config_addr == addr).collect();
@@ -1920,12 +1918,12 @@ impl PolicySource {
 /// Data sources already read at plan time, from `prior_state.values.root_module`.
 fn collect_prior_data(module: &Value, out: &mut HashMap<String, Value>) {
     for r in array(module, "resources") {
-        if s(r, "mode") == Some("data") {
-            if let Some(addr) = s(r, "address") {
-                let (cfg, _) = strip_indexes(addr);
-                out.entry(cfg)
-                    .or_insert_with(|| r.get("values").cloned().unwrap_or(Value::Null));
-            }
+        if s(r, "mode") == Some("data")
+            && let Some(addr) = s(r, "address")
+        {
+            let (cfg, _) = strip_indexes(addr);
+            out.entry(cfg)
+                .or_insert_with(|| r.get("values").cloned().unwrap_or(Value::Null));
         }
     }
     for c in array(module, "child_modules") {

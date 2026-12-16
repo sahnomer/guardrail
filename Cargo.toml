@@ -1,10 +1,10 @@
 [package]
 name = "guardrail"
-version = "0.1.0"
+version = "1.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.95"
 description = "Policy-as-code for Terraform plans, Kubernetes manifests and live AWS posture, with audit-ready compliance evidence"
-license = "Apache-2.0"
+license = "MIT"
 readme = "README.md"
 keywords = ["policy-as-code", "terraform", "kubernetes", "compliance", "rego"]
 categories = ["command-line-utilities", "development-tools"]

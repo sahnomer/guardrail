@@ -1,7 +1,7 @@
 # .pre-commit-config.yaml in your infrastructure repository.
 repos:
   - repo: https://github.com/sahnomer/guardrail
-    rev: v0.1.0
+    rev: v1.1.0
     hooks:
       # Kubernetes manifests (plain, Helm-rendered or Kustomize output) on every commit.
       - id: guardrail-k8s

@@ -34,10 +34,12 @@ confidence. guardrail tells you which **exposure path** is responsible: every fi
 |---|---|
 | S3 bucket is public | `s3-public-bucket-policy` (Principal `"*"` with no scoping condition) · `s3-public-acl` (AllUsers/AuthenticatedUsers grant or canned ACL) · `s3-public-object-acl` (object ACLs). Each path is reported only if Block Public Access fails to stop it, and the finding says which level (bucket/account) was off |
 | Admin/DB port open to the internet | `sg-world-cidr` (direct `0.0.0.0/0` / `::/0`) · `sg-broad-cidr` (`0.0.0.0/1`, or several CIDRs that **together** cover the internet) · `sg-world-prefix-list` (a referenced managed prefix list that contains them) |
+| Application port open to the internet | `sg-app-port-open` (any other TCP port except 80/443, e.g. a container port meant for the load balancer only) |
 | Database reachable from the internet | `rds-publicly-accessible`, raised to **critical** when an attached security group also admits the internet on the DB port |
 | Someone has admin | `iam-wildcard-admin-policy` · `iam-wildcard-inline-policy` · `iam-admin-managed-policy-attached` (AWS `AdministratorAccess`) · `iam-notaction-allow` (`Allow` + `NotAction` on `*`) |
 | Block Public Access missing | `s3-account-pab-disabled` · `s3-pab-not-configured` · `s3-pab-missing-account-disabled` · `s3-pab-disabled` · `s3-pab-partially-disabled` |
 | Role assumable by the wrong workload (OIDC/federated trust) | `iam-oidc-trust-no-conditions` (no `Condition` at all) · `iam-oidc-trust-missing-subject-condition` (no positive `<issuer>:sub` check, e.g. only `aud`, which is the same constant for every customer of a multi-tenant issuer) · `iam-oidc-trust-wildcard-subject` (`repo:*`, `project_path:*/x`, `system:serviceaccount:*:sa`, `organization:*`) · `iam-oidc-trust-broad-subject` (whole org/group, `repo:org/*`) · `iam-oidc-trust-subject-not-allowed` (outside your allow-list) · `iam-oidc-trust-missing-audience-condition` (Cognito/Google/Facebook/Amazon) · `iam-oidc-trust-literal-wildcard` (`*` inside `StringEquals`, which never matches) · `iam-role-trust-public` (`Principal: "*"`) |
+| Role assumable from another AWS account | `iam-cross-account-trust-no-external-id` (confused deputy: neither `sts:ExternalId` nor `aws:PrincipalOrgID` is required) |
 | Instance metadata credentials | `ec2-imdsv1-enabled` (`http_tokens = optional`) · `ec2-imdsv1-not-enforced` (unset on a launch template/instance) · `ec2-user-data-secret` (credential readable by anyone who reaches IMDS) |
 | CloudTrail gap | `cloudtrail-no-trail` · `cloudtrail-no-multi-region-trail` · `cloudtrail-logging-disabled` · `cloudtrail-single-region` · `cloudtrail-log-validation-disabled` |
 
@@ -50,6 +52,8 @@ Rules also avoid well-known false positives:
 - Since January 2023, S3 encrypts every bucket with SSE-S3 by default. "No encryption configuration" is therefore reported as *low* ("no customer-managed key"), not as "data stored in plaintext".
 - Values that Terraform only knows after apply (`after_unknown`) are never treated as insecure. A trust policy rendered by an `aws_iam_policy_document` whose read is deferred to apply is reconstructed from the planned `statement` blocks (or the configuration), so the conditions are still checked; an unknown provider ARN does not hide them (the issuer is inferred from the condition keys).
 - A negated condition (`StringNotEquals ...:sub`) does not pin the subject, and `StringEquals` with `*` is a literal string, not a wildcard. `StringLike` with a wildcard after the owner (`repo:acme/app:*`) is repo-wide and accepted; a wildcard in the owner/org/namespace part is not.
+- A condition counts as a restriction only if it really restricts. `ForAllValues:` and `...IfExists` operators also match when the key is **absent** from the request, so without a `Null: false` check they are not a restriction; neither are negated operators or a bare `*`.
+- `iam:PassRole` on `*` is judged by `iam:PassedToService`: unrestricted is *high*, limited to services that run your code (EC2, Lambda, ECS, ...) is *medium*, limited to other services is *low*.
 - Only live posture can prove that something is *absent* (e.g. "no CloudTrail trail"). A Terraform plan only shows what it manages.
 
 ## Cause slugs and aliases
@@ -200,6 +204,8 @@ oidc:
     - "project_path:acme-platform/*:ref_type:branch:ref:main"
   org_wide_subjects: report-if-privileged   # report | report-if-privileged (default) | allow
   report_repo_wide: false      # also report repo:acme/app:* (low)
+trust:
+  trusted_accounts: ["111122223333"]   # your own accounts: no external ID needed
 context:
   escalate: true
 ```
@@ -214,6 +220,7 @@ context:
 | `aws-s3-public-access-block` | medium | account- and bucket-level Block Public Access fully on | TF, AWS |
 | `aws-s3-encryption` | low | explicit default encryption (SSE-KMS recommended) | TF, AWS |
 | `aws-ec2-admin-port-open` | high/critical | 22, 3389, WinRM, Telnet and DB ports (3306, 5432, 1433, 1521, 27017, 6379, 9200, ...) open via world CIDR, broad CIDR(s) or prefix list; critical for "all traffic" | TF, AWS |
+| `aws-ec2-app-port-open` | medium | any other TCP port open to the world except 80 and 443; waive it for deliberate public entry points | TF, AWS |
 | `aws-rds-public` | high/critical | `publicly_accessible`, critical when an SG admits the internet | TF, AWS |
 | `aws-rds-encryption` | medium | `storage_encrypted` | TF, AWS |
 | `aws-ebs-encryption` | medium | volumes, root devices, regional default encryption (account default counts) | TF, AWS |
@@ -221,8 +228,9 @@ context:
 | `aws-ec2-user-data-secrets` | high/critical | private keys, AWS key ids (critical) and secret-named literals in instance/launch-template user data (base64 decoded); redacted | TF |
 | `aws-iam-oidc-trust` | high/critical | `sts:AssumeRoleWithWebIdentity` trust for GitHub Actions, GitLab, Terraform Cloud, EKS IRSA, Bitbucket, CircleCI, Google, Cognito, ...: missing/negated `sub`, wildcard or org-wide subject, no conditions (critical for multi-tenant issuers), missing `aud` where required; shows the previous subject when a plan widens it | TF, AWS |
 | `aws-iam-role-trust-public` | critical | trust policy `Principal: "*"`/`{"AWS":"*"}` with no principal-restricting condition (`sts:ExternalId` alone is not one) | TF, AWS |
+| `aws-iam-cross-account-trust` | medium (low if the role's own account is unknown; context: up to high) | `sts:AssumeRole` trust for another account with neither an external ID nor an organization condition; accounts in `trust.trusted_accounts` are skipped | TF, AWS |
 | `aws-iam-wildcard-admin` | high | `*` on `*`, AdministratorAccess attachments, `Allow`+`NotAction`; downgraded if unattached | TF, AWS |
-| `aws-iam-passrole-wildcard` | high | `iam:PassRole` (incl. `iam:*`, `iam:Pass*`) on any role | TF, AWS |
+| `aws-iam-passrole-wildcard` | low/medium/high | `iam:PassRole` (incl. `iam:*`, `iam:Pass*`) on any role; severity depends on `iam:PassedToService` | TF, AWS |
 | `aws-iam-user-keys-no-mfa` | medium | active access keys and no MFA device | AWS |
 | `aws-cloudtrail-multi-region` | high | trail exists, logging, multi-region, log validation | TF, AWS |
 | `aws-eks-public-endpoint` | high | public API endpoint without CIDR restriction (unset = `0.0.0.0/0`) | TF, AWS |
@@ -376,6 +384,11 @@ whose `expected.json` adds `expected_severity` (the **effective** severity after
 **zero** high findings, and the CLI test runs it with `--fail-on low`. `examples/insecure` must trip
 every rule that its input types can express.
 
+**How much this proves.** The scenarios were written by the same author as the rules, so passing them
+is a regression test, not a measure of accuracy. On the two IaC-review cases of a separate blind
+held-out set (not included in this repo), v1.0.0 found 0 of 2. v1.1.0 adds rules for those classes of
+mistake (cross-account trust, `ForAllValues` conditions); it has not been measured on new blind cases.
+
 ## Project layout
 
 ```
@@ -425,3 +438,7 @@ Stubbed or not yet built:
 Note: the Terraform plan fixtures are written by hand in the exact `terraform show -json` shape
 (including `after_unknown` and `configuration` references), so the project never needs AWS
 credentials to run.
+
+## License
+
+[MIT](LICENSE)

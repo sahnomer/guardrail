@@ -53,6 +53,7 @@ causes! {
     "sg-world-cidr" [broader: "security-group-misconfiguration"] => "Security group admits 0.0.0.0/0 or ::/0 directly";
     "sg-broad-cidr" [broader: "security-group-misconfiguration"] => "Security group admits a CIDR (or set of CIDRs) that covers most or all of the internet";
     "sg-world-prefix-list" [broader: "security-group-misconfiguration"] => "Security group references a managed prefix list that contains a world CIDR";
+    "sg-app-port-open" [broader: "security-group-misconfiguration"] => "Security group admits the internet on an application port, bypassing the load balancer";
     "rds-publicly-accessible" => "RDS instance is publicly accessible";
     "eks-public-endpoint-unrestricted" [aliases: "eks-public-endpoint"] => "EKS API endpoint is public without a CIDR allow-list";
     // --- Compute ----------------------------------------------------------------------------
@@ -85,6 +86,7 @@ causes! {
     "iam-oidc-trust-missing-audience-condition" [broader: "iam-federated-trust-too-broad"] => "Trust in a multi-tenant identity provider (Cognito, Google) does not pin the audience to your app";
     "iam-oidc-trust-literal-wildcard" => "StringEquals compares a value containing '*' literally; the trust never matches (StringLike was probably intended)";
     "iam-role-trust-public" [aliases: "iam-role-trust-any-principal"] => "Role trust policy allows any AWS principal (\"*\") without an org/account condition";
+    "iam-cross-account-trust-no-external-id" [aliases: "confused-deputy"] => "Role trusts another AWS account without sts:ExternalId or an organisation condition (confused deputy)";
     // --- Kubernetes -------------------------------------------------------------------------
     "privileged-container" => "Container runs privileged";
     "host-network" [broader: "host-namespaces"] => "Pod shares the host network namespace";

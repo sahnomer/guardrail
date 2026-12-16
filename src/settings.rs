@@ -12,6 +12,9 @@
 //!   org_wide_subjects: report-if-privileged
 //!   # Also report repository-wide subjects (repo:org/app:*) as low.
 //!   report_repo_wide: false
+//! trust:
+//!   # Accounts you own; roles may trust them without sts:ExternalId.
+//!   trusted_accounts: ["123456789012"]
 //! context:
 //!   # Raise severities when the resource is internet-facing / holds sensitive permissions.
 //!   escalate: true
@@ -26,6 +29,7 @@ use serde::{Deserialize, Serialize};
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
     pub oidc: OidcSettings,
+    pub trust: TrustSettings,
     pub context: ContextSettings,
 }
 
@@ -43,6 +47,13 @@ pub struct OidcSettings {
     pub allowed_subjects: Vec<String>,
     pub org_wide_subjects: OrgWidePolicy,
     pub report_repo_wide: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TrustSettings {
+    /// Account ids you own: roles may trust them without an external ID.
+    pub trusted_accounts: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

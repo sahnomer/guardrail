@@ -28,18 +28,23 @@ use crate::engine::{Domain, Outcome, Rule, RuleMeta, Severity, Violation};
 use crate::model::*;
 use crate::policy_doc::{ConditionEntry, Statement};
 use crate::rules::BuiltinRule;
-use crate::settings::{OidcSettings, OrgWidePolicy};
+use crate::settings::{OidcSettings, OrgWidePolicy, Settings};
 use crate::util::wildcard_match;
 
 pub const OIDC_RULE: &str = "aws-iam-oidc-trust";
 pub const PUBLIC_TRUST_RULE: &str = "aws-iam-role-trust-public";
+pub const CROSS_ACCOUNT_RULE: &str = "aws-iam-cross-account-trust";
 
-/// Rules that need [`OidcSettings`].
-pub fn rules(settings: &OidcSettings) -> Vec<Box<dyn Rule>> {
+/// Rules that need [`Settings`].
+pub fn rules(settings: &Settings) -> Vec<Box<dyn Rule>> {
     vec![
         Box::new(OidcTrustRule {
             meta: oidc_meta(),
-            settings: settings.clone(),
+            settings: settings.oidc.clone(),
+        }),
+        Box::new(CrossAccountTrustRule {
+            meta: cross_account_meta(),
+            trusted_accounts: settings.trust.trusted_accounts.clone(),
         }),
         Box::new(BuiltinRule::new(public_meta(), check_public_trust)),
     ]
@@ -122,6 +127,43 @@ fn public_meta() -> RuleMeta {
         }
         "#,
     )
+}
+
+fn cross_account_meta() -> RuleMeta {
+    RuleMeta::builtin(
+        CROSS_ACCOUNT_RULE,
+        "Role trusts another AWS account without an external ID",
+        Severity::Medium,
+        Domain::Aws,
+    )
+    .rationale(
+        "A vendor that assumes roles in many customer accounts can be tricked into using yours: \
+         another customer enters your role ARN in the vendor's console and the vendor, which your \
+         role trusts, acts on their behalf (the confused deputy problem). sts:ExternalId, a value \
+         the vendor generates per customer, stops this. It is not needed between accounts you own.",
+    )
+    .remediation(
+        "For a third party, require the external ID it assigned to you. For your own accounts, add \
+         an aws:PrincipalOrgID condition or list them under trust.trusted_accounts in the settings \
+         file.",
+    )
+    .terraform_fix(
+        r#"
+        statement {
+          actions = ["sts:AssumeRole"]
+          principals {
+            type        = "AWS"
+            identifiers = ["arn:aws:iam::444455556666:root"] # the vendor's account
+          }
+          condition {
+            test     = "StringEquals"
+            variable = "sts:ExternalId"
+            values   = [var.vendor_external_id]
+          }
+        }
+        "#,
+    )
+    .reference("https://docs.aws.amazon.com/IAM/latest/UserGuide/confused-deputy.html")
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -763,10 +805,10 @@ impl Rule for OidcTrustRule {
                     v = v.evidence(k, val);
                 }
                 v = v.evidence("trust_policy_source", trust.source.clone());
-                if let Some(prev) = &role.previous_trust_policy {
-                    if let Some(diff) = regression_note(prev, &trust.value) {
-                        v = v.evidence("change", diff);
-                    }
+                if let Some(prev) = &role.previous_trust_policy
+                    && let Some(diff) = regression_note(prev, &trust.value)
+                {
+                    v = v.evidence("change", diff);
                 }
                 if !privilege.grants.is_empty() {
                     v = v.evidence("role_permissions", privilege.summary());
@@ -806,6 +848,82 @@ fn regression_note(
             removed.join("; ")
         )
     })
+}
+
+struct CrossAccountTrustRule {
+    meta: RuleMeta,
+    trusted_accounts: Vec<String>,
+}
+
+/// Account id of an `AWS` principal: a bare id or the account field of an ARN.
+fn principal_account(principal: &str) -> Option<&str> {
+    let account = if principal.starts_with("arn:") {
+        principal.split(':').nth(4)?
+    } else {
+        principal
+    };
+    (account.len() == 12 && account.bytes().all(|b| b.is_ascii_digit())).then_some(account)
+}
+
+impl Rule for CrossAccountTrustRule {
+    fn meta(&self) -> &RuleMeta {
+        &self.meta
+    }
+
+    fn evaluate(&self, inv: &Inventory, out: &mut Outcome) -> anyhow::Result<()> {
+        for (r, role) in inv.iam_roles() {
+            let Some(trust) = &role.trust_policy else {
+                continue;
+            };
+            out.checked(r);
+            // A plan that creates the role does not know its own account yet.
+            let own = match &r.origin {
+                Origin::AwsLive { account_id, .. } => Some(account_id.as_str()),
+                _ => role.arn.as_deref().and_then(principal_account),
+            };
+            let mut external: Vec<&str> = trust
+                .value
+                .statements()
+                .filter(|st| st.allows_action("sts:AssumeRole"))
+                .filter(|st| !st.pins("sts:ExternalId") && !st.has_restricting_condition())
+                .filter_map(|st| st.principal.as_ref())
+                .flat_map(|p| p.of_type("AWS"))
+                .filter(|p| {
+                    principal_account(p).is_some_and(|a| {
+                        own != Some(a) && !self.trusted_accounts.iter().any(|t| t == a)
+                    })
+                })
+                .collect();
+            external.sort_unstable();
+            external.dedup();
+            if external.is_empty() {
+                continue;
+            }
+            let mut v = Violation::new(
+                r,
+                "iam-cross-account-trust-no-external-id",
+                format!(
+                    "Role '{}' can be assumed from another account ({}) without an external ID",
+                    role.name,
+                    external.join(", ")
+                ),
+            )
+            .evidence("principal", external.join(", "))
+            .evidence(
+                "missing",
+                "StringEquals sts:ExternalId (or aws:PrincipalOrgID)",
+            )
+            .evidence("trust_policy_source", trust.source.clone());
+            if own.is_none() {
+                v = v.severity(Severity::Low).evidence(
+                    "note",
+                    "the role's own account is not in the inputs, so this may be the same account",
+                );
+            }
+            out.report(v);
+        }
+        Ok(())
+    }
 }
 
 fn check_public_trust(inv: &Inventory, out: &mut Outcome) {
@@ -882,6 +1000,79 @@ mod tests {
             .iter()
             .map(|i| i.cause)
             .collect()
+    }
+
+    fn role(doc: PolicyDocument) -> Spec {
+        Spec::IamRole(IamRole {
+            name: "r".into(),
+            trust_policy: Some(Sourced {
+                value: doc,
+                source: "test".into(),
+            }),
+            ..Default::default()
+        })
+    }
+
+    #[test]
+    fn cross_account_trust_needs_an_external_id_or_an_organisation() {
+        let from = |principal: &str, condition: &str| {
+            role(trust(&format!(
+                r#"{{"Effect":"Allow","Principal":{{"AWS":"{principal}"}},"Action":"sts:AssumeRole"{condition}}}"#
+            )))
+        };
+        let vendor = "arn:aws:iam::444455556666:root";
+        let external_id = r#","Condition":{"StringEquals":{"sts:ExternalId":"c-91f2"}}"#;
+        let organisation = r#","Condition":{"StringEquals":{"aws:PrincipalOrgID":"o-a1b2c3d4e5"}}"#;
+        let absent_key_passes =
+            r#","Condition":{"ForAllValues:StringEquals":{"aws:PrincipalOrgID":"o-a1b2c3d4e5"}}"#;
+        let v = run(
+            CROSS_ACCOUNT_RULE,
+            vec![
+                resource("vendor", from(vendor, "")),
+                resource("bare-id", from("444455556666", "")),
+                resource("for-all-values", from(vendor, absent_key_passes)),
+                resource("external-id", from(vendor, external_id)),
+                resource("organisation", from(vendor, organisation)),
+                resource(
+                    "same-account",
+                    from("arn:aws:iam::123456789012:role/ci", ""),
+                ),
+                // The plan creates the role: its own account is unknown.
+                tf_resource("planned", from(vendor, "")),
+            ],
+        );
+        let got: Vec<_> = v
+            .iter()
+            .map(|v| (v.resource_id.as_str(), v.severity))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("vendor", None),
+                ("bare-id", None),
+                ("for-all-values", None),
+                ("planned", Some(Severity::Low)),
+            ]
+        );
+    }
+
+    #[test]
+    fn accounts_listed_as_trusted_are_not_reported() {
+        let settings: Settings =
+            yaml_serde::from_str("trust: {trusted_accounts: [\"444455556666\"]}").unwrap();
+        let rule = rules(&settings)
+            .into_iter()
+            .find(|r| r.meta().id == CROSS_ACCOUNT_RULE)
+            .unwrap();
+        let doc = trust(
+            r#"{"Effect":"Allow","Principal":{"AWS":"444455556666"},"Action":"sts:AssumeRole"}"#,
+        );
+        let inv = Inventory {
+            resources: vec![resource("r", role(doc))],
+        };
+        let mut out = Outcome::default();
+        rule.evaluate(&inv, &mut out).unwrap();
+        assert!(out.violations.is_empty());
     }
 
     #[test]

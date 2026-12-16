@@ -42,6 +42,37 @@ pub fn rules() -> Vec<BuiltinRule> {
         ),
         BuiltinRule::new(
             RuleMeta::builtin(
+                "aws-ec2-app-port-open",
+                "Security group exposes an application port directly to the internet",
+                Severity::Medium,
+                Domain::Aws,
+            )
+            .rationale(
+                "Web traffic should enter through a load balancer or CloudFront on 80/443. A service \
+                 port such as 3000 or 8080 that also admits the internet lets clients skip that entry \
+                 point together with its WAF, TLS, authentication and access logs. This is common on \
+                 ECS services that run with a public IP.",
+            )
+            .remediation(
+                "Allow the port only from the load balancer's security group and run the tasks or \
+                 instances in private subnets. Waive the finding if the port is a deliberate public \
+                 entry point (an NLB listener, a game server, a VPN).",
+            )
+            .terraform_fix(
+                r#"
+                resource "aws_vpc_security_group_ingress_rule" "app_from_alb" {
+                  security_group_id            = aws_security_group.app.id
+                  referenced_security_group_id = aws_security_group.alb.id
+                  ip_protocol                  = "tcp"
+                  from_port                    = 8080
+                  to_port                      = 8080
+                }
+                "#,
+            ),
+            check_app_ports,
+        ),
+        BuiltinRule::new(
+            RuleMeta::builtin(
                 "aws-rds-public",
                 "RDS instance is publicly accessible",
                 Severity::High,
@@ -134,6 +165,46 @@ fn check_admin_ports(inv: &Inventory, out: &mut Outcome) {
                 if all_ports {
                     v = v.severity(Severity::Critical);
                 }
+                if let Some(d) = &rule.description {
+                    v = v.evidence("rule_description", d.clone());
+                }
+                out.report(v);
+            }
+        }
+    }
+}
+
+/// World-open TCP ports other than 80/443. Rules that also open an admin port are left to
+/// `aws-ec2-admin-port-open`, so one ingress rule gives one finding.
+fn check_app_ports(inv: &Inventory, out: &mut Outcome) {
+    for (r, sg) in inv.security_groups() {
+        out.checked(r);
+        for rule in &sg.ingress {
+            let (Some(from), Some(to)) = (rule.from_port, rule.to_port) else {
+                continue;
+            };
+            let tcp = rule.protocol.eq_ignore_ascii_case("tcp") || rule.protocol == "6";
+            let web_only = from == to && matches!(from, 80 | 443);
+            if !tcp || web_only || !net::admin_ports(rule).is_empty() {
+                continue;
+            }
+            let ports = if from == to {
+                from.to_string()
+            } else {
+                format!("{from}-{to}")
+            };
+            for exposure in net::exposures(rule) {
+                let mut v = Violation::new(
+                    r,
+                    "sg-app-port-open",
+                    format!(
+                        "Security group '{}' allows application port {ports}/tcp from the internet via {}",
+                        sg.name, exposure.path
+                    ),
+                )
+                .evidence("exposure_path", exposure.path.clone())
+                .evidence("ports", format!("{ports}/tcp"))
+                .evidence("rule_source", rule.source.clone());
                 if let Some(d) = &rule.description {
                     v = v.evidence("rule_description", d.clone());
                 }
@@ -322,6 +393,28 @@ mod tests {
             )
             .is_empty()
         );
+    }
+
+    #[test]
+    fn app_ports_open_to_the_world_bypass_the_load_balancer() {
+        let port = |from: u16, to: u16, cidr: &str| {
+            let mut r = ssh(&[cidr]);
+            (r.from_port, r.to_port) = (Some(from), Some(to));
+            sg(vec![r])
+        };
+        let v = run(
+            "aws-ec2-app-port-open",
+            vec![
+                resource("ecs", port(3001, 3001, "0.0.0.0/0")),
+                resource("range", port(8000, 8010, "::/0")),
+                resource("https", port(443, 443, "0.0.0.0/0")),
+                resource("internal", port(3001, 3001, "10.0.0.0/8")),
+                // Reported by aws-ec2-admin-port-open instead.
+                resource("ssh", port(22, 22, "0.0.0.0/0")),
+            ],
+        );
+        let ids: Vec<_> = v.iter().map(|v| v.resource_id.as_str()).collect();
+        assert_eq!(ids, ["ecs", "range"]);
     }
 
     #[test]

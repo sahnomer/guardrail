@@ -6,6 +6,7 @@
 
 use crate::engine::{Domain, Outcome, RuleMeta, Severity, Violation};
 use crate::model::*;
+use crate::policy_doc::Statement;
 use crate::rules::BuiltinRule;
 
 pub fn rules() -> Vec<BuiltinRule> {
@@ -157,23 +158,114 @@ fn check_wildcard_admin(inv: &Inventory, out: &mut Outcome) {
     }
 }
 
+/// Services that run the caller's code with the passed role, so passing an admin role to them is
+/// a privilege escalation. Matched against the first label of `ecs-tasks.amazonaws.com`.
+const CODE_RUNNING_SERVICES: &[&str] = &[
+    "apprunner",
+    "batch",
+    "bedrock-agentcore",
+    "cloudformation",
+    "codebuild",
+    "codepipeline",
+    "datapipeline",
+    "ec2",
+    "ecs",
+    "ecs-tasks",
+    "eks",
+    "elasticmapreduce",
+    "glue",
+    "imagebuilder",
+    "lambda",
+    "pods",
+    "sagemaker",
+    "ssm",
+    "states",
+];
+
+/// Which services a `iam:PassRole` statement can hand a role to.
+#[derive(Debug, PartialEq)]
+enum PassRoleReach {
+    AnyService,
+    /// Limited by `iam:PassedToService`, but at least one service runs the caller's code.
+    CodeRunning(Vec<String>),
+    /// Limited to services that do not run the caller's code.
+    Limited(Vec<String>),
+}
+
+impl PassRoleReach {
+    fn of(st: &Statement) -> Self {
+        const KEY: &str = "iam:PassedToService";
+        // Every PassRole request carries this key, so `IfExists` limits it as well.
+        let limited = st.pins(KEY)
+            || st.conditions().iter().any(|c| {
+                c.key.eq_ignore_ascii_case(KEY) && c.is_positive_match() && c.is_if_exists()
+            });
+        if !limited {
+            return Self::AnyService;
+        }
+        let services: Vec<String> = st
+            .conditions()
+            .into_iter()
+            .filter(|c| c.key.eq_ignore_ascii_case(KEY) && c.is_positive_match())
+            .flat_map(|c| c.values)
+            .collect();
+        let runs_code = |s: &String| {
+            let name = s.split('.').next().unwrap_or_default().to_ascii_lowercase();
+            name.contains('*') || CODE_RUNNING_SERVICES.contains(&name.as_str())
+        };
+        if services.iter().any(runs_code) {
+            Self::CodeRunning(services)
+        } else {
+            Self::Limited(services)
+        }
+    }
+
+    fn severity(&self) -> Severity {
+        match self {
+            Self::AnyService => Severity::High,
+            Self::CodeRunning(_) => Severity::Medium,
+            Self::Limited(_) => Severity::Low,
+        }
+    }
+
+    fn describe(&self) -> String {
+        match self {
+            Self::AnyService => "to any service".into(),
+            Self::CodeRunning(s) => format!(
+                "only to {} (runs the caller's code, so an admin role can still be abused)",
+                s.join(", ")
+            ),
+            Self::Limited(s) => format!("only to {}", s.join(", ")),
+        }
+    }
+}
+
 fn check_passrole(inv: &Inventory, out: &mut Outcome) {
     for (r, p) in inv.iam_policies() {
         let Some(doc) = &p.document else { continue };
         out.checked(r);
         // Full-admin statements also match; they are reported by aws-iam-wildcard-admin.
-        if let Some(st) = doc
+        // A policy may hold several PassRole statements: report the least restricted one.
+        let worst = doc
             .statements()
-            .find(|s| s.is_passrole_wildcard() && !s.is_full_admin())
-        {
+            .filter(|s| s.is_passrole_wildcard() && !s.is_full_admin())
+            .map(|s| (PassRoleReach::of(s), s))
+            .max_by_key(|(reach, _)| reach.severity());
+        if let Some((reach, st)) = worst {
             out.report(
                 Violation::new(
                     r,
                     "iam-passrole-wildcard",
-                    format!("Policy '{}' allows iam:PassRole on every role", p.name),
+                    format!(
+                        "Policy '{}' allows iam:PassRole on every role, {}",
+                        p.name,
+                        reach.describe()
+                    ),
                 )
+                .severity(reach.severity())
                 .evidence("actions", st.actions().collect::<Vec<_>>().join(", "))
                 .evidence("resources", st.resources().collect::<Vec<_>>().join(", "))
+                .evidence("passed_to_service", reach.describe())
                 .evidence("attached_to", describe_attachment(p)),
             );
         }
@@ -289,6 +381,55 @@ mod tests {
         );
         assert_eq!(v.len(), 1);
         assert_eq!(v[0].resource_id, "pr");
+    }
+
+    #[test]
+    fn passrole_severity_follows_passed_to_service() {
+        let with = |condition: &str| {
+            let v = run(
+                "aws-iam-passrole-wildcard",
+                vec![resource(
+                    "p",
+                    policy(
+                        IamPolicyKind::AwsManagedAttachment,
+                        &format!(
+                            r#"{{"Statement":[{{"Effect":"Allow","Action":"iam:PassRole","Resource":"*","Condition":{condition}}}]}}"#
+                        ),
+                        &["role/app"],
+                    ),
+                )],
+            );
+            v[0].severity
+        };
+        let equals = |svc: &str| {
+            with(&format!(
+                r#"{{"StringEquals":{{"iam:PassedToService":{svc}}}}}"#
+            ))
+        };
+        assert_eq!(
+            equals(r#""wellarchitected.amazonaws.com""#),
+            Some(Severity::Low)
+        );
+        assert_eq!(
+            equals(r#""ecs-tasks.amazonaws.com""#),
+            Some(Severity::Medium)
+        );
+        assert_eq!(
+            equals(r#"["wellarchitected.amazonaws.com","lambda.amazonaws.com"]"#),
+            Some(Severity::Medium)
+        );
+        assert_eq!(
+            with(
+                r#"{"StringEqualsIfExists":{"iam:PassedToService":"wellarchitected.amazonaws.com"}}"#
+            ),
+            Some(Severity::Low)
+        );
+        // Conditions that do not limit the service.
+        assert_eq!(with("{}"), Some(Severity::High));
+        assert_eq!(
+            with(r#"{"StringNotEquals":{"iam:PassedToService":"ec2.amazonaws.com"}}"#),
+            Some(Severity::High)
+        );
     }
 
     #[test]

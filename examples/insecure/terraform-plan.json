@@ -556,6 +556,94 @@
             "tags": null
           },
           "sensitive_values": {}
+        },
+        {
+          "address": "aws_security_group.orders_api",
+          "mode": "managed",
+          "type": "aws_security_group",
+          "name": "orders_api",
+          "provider_name": "registry.terraform.io/hashicorp/aws",
+          "schema_version": 0,
+          "values": {
+            "description": "Managed by Terraform",
+            "egress": [
+              {
+                "cidr_blocks": [
+                  "0.0.0.0/0"
+                ],
+                "description": "",
+                "from_port": 0,
+                "ipv6_cidr_blocks": [],
+                "prefix_list_ids": [],
+                "protocol": "-1",
+                "security_groups": [],
+                "self": false,
+                "to_port": 0
+              }
+            ],
+            "ingress": [
+              {
+                "cidr_blocks": [
+                  "0.0.0.0/0"
+                ],
+                "description": "orders-api (meant for the ALB only)",
+                "from_port": 3000,
+                "ipv6_cidr_blocks": [],
+                "prefix_list_ids": [],
+                "protocol": "tcp",
+                "security_groups": [],
+                "self": false,
+                "to_port": 3000
+              }
+            ],
+            "name": "orders-api-sg",
+            "revoke_rules_on_delete": false,
+            "tags": {
+              "Name": "orders-api-sg"
+            },
+            "timeouts": null,
+            "vpc_id": "vpc-0a1b2c3d4e5f60789"
+          },
+          "sensitive_values": {
+            "egress": [
+              {
+                "cidr_blocks": [
+                  false
+                ],
+                "ipv6_cidr_blocks": [],
+                "prefix_list_ids": [],
+                "security_groups": []
+              }
+            ],
+            "ingress": [
+              {
+                "cidr_blocks": [
+                  false,
+                  false
+                ],
+                "ipv6_cidr_blocks": [],
+                "prefix_list_ids": [],
+                "security_groups": []
+              }
+            ],
+            "tags": {}
+          }
+        },
+        {
+          "address": "aws_iam_role.monitoring_vendor",
+          "mode": "managed",
+          "type": "aws_iam_role",
+          "name": "monitoring_vendor",
+          "provider_name": "registry.terraform.io/hashicorp/aws",
+          "schema_version": 0,
+          "values": {
+            "name": "monitoring-vendor",
+            "path": "/",
+            "max_session_duration": 3600,
+            "assume_role_policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"MonitoringVendor\",\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"arn:aws:iam::444455556666:root\"},\"Action\":\"sts:AssumeRole\"}]}",
+            "tags": null
+          },
+          "sensitive_values": {}
         }
       ]
     }
@@ -1516,6 +1604,143 @@
         "before_sensitive": false,
         "after_sensitive": {}
       }
+    },
+    {
+      "address": "aws_security_group.orders_api",
+      "mode": "managed",
+      "type": "aws_security_group",
+      "name": "orders_api",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "description": "Managed by Terraform",
+          "egress": [
+            {
+              "cidr_blocks": [
+                "0.0.0.0/0"
+              ],
+              "description": "",
+              "from_port": 0,
+              "ipv6_cidr_blocks": [],
+              "prefix_list_ids": [],
+              "protocol": "-1",
+              "security_groups": [],
+              "self": false,
+              "to_port": 0
+            }
+          ],
+          "ingress": [
+            {
+              "cidr_blocks": [
+                "0.0.0.0/0"
+              ],
+              "description": "orders-api (meant for the ALB only)",
+              "from_port": 3000,
+              "ipv6_cidr_blocks": [],
+              "prefix_list_ids": [],
+              "protocol": "tcp",
+              "security_groups": [],
+              "self": false,
+              "to_port": 3000
+            }
+          ],
+          "name": "orders-api-sg",
+          "revoke_rules_on_delete": false,
+          "tags": {
+            "Name": "orders-api-sg"
+          },
+          "timeouts": null,
+          "vpc_id": "vpc-0a1b2c3d4e5f60789"
+        },
+        "after_unknown": {
+          "egress": [
+            {
+              "cidr_blocks": [
+                false
+              ],
+              "ipv6_cidr_blocks": [],
+              "prefix_list_ids": [],
+              "security_groups": []
+            }
+          ],
+          "ingress": [
+            {
+              "cidr_blocks": [
+                false
+              ],
+              "ipv6_cidr_blocks": [],
+              "prefix_list_ids": [],
+              "security_groups": []
+            }
+          ],
+          "tags": {},
+          "arn": true,
+          "id": true,
+          "name_prefix": true,
+          "owner_id": true,
+          "tags_all": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {
+          "egress": [
+            {
+              "cidr_blocks": [
+                false
+              ],
+              "ipv6_cidr_blocks": [],
+              "prefix_list_ids": [],
+              "security_groups": []
+            }
+          ],
+          "ingress": [
+            {
+              "cidr_blocks": [
+                false
+              ],
+              "ipv6_cidr_blocks": [],
+              "prefix_list_ids": [],
+              "security_groups": []
+            }
+          ],
+          "tags": {}
+        }
+      }
+    },
+    {
+      "address": "aws_iam_role.monitoring_vendor",
+      "mode": "managed",
+      "type": "aws_iam_role",
+      "name": "monitoring_vendor",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "monitoring-vendor",
+          "path": "/",
+          "max_session_duration": 3600,
+          "assume_role_policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"MonitoringVendor\",\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"arn:aws:iam::444455556666:root\"},\"Action\":\"sts:AssumeRole\"}]}",
+          "tags": null
+        },
+        "after_unknown": {
+          "arn": true,
+          "create_date": true,
+          "id": true,
+          "inline_policy": true,
+          "managed_policy_arns": true,
+          "name_prefix": true,
+          "tags_all": true,
+          "unique_id": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
     }
   ],
   "configuration": {
@@ -2045,6 +2270,50 @@
             },
             "assume_role_policy": {
               "constant_value": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"VendorAccess\",\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"*\"},\"Action\":\"sts:AssumeRole\",\"Condition\":{\"StringEquals\":{\"sts:ExternalId\":\"acme-7f3a\"}}}]}"
+            }
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "aws_security_group.orders_api",
+          "mode": "managed",
+          "type": "aws_security_group",
+          "name": "orders_api",
+          "provider_config_key": "aws",
+          "expressions": {
+            "description": {
+              "constant_value": "Managed by Terraform"
+            },
+            "name": {
+              "constant_value": "orders-api-sg"
+            },
+            "revoke_rules_on_delete": {
+              "constant_value": false
+            },
+            "vpc_id": {
+              "constant_value": "vpc-0a1b2c3d4e5f60789"
+            }
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "aws_iam_role.monitoring_vendor",
+          "mode": "managed",
+          "type": "aws_iam_role",
+          "name": "monitoring_vendor",
+          "provider_config_key": "aws",
+          "expressions": {
+            "name": {
+              "constant_value": "monitoring-vendor"
+            },
+            "path": {
+              "constant_value": "/"
+            },
+            "max_session_duration": {
+              "constant_value": 3600
+            },
+            "assume_role_policy": {
+              "constant_value": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"MonitoringVendor\",\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"arn:aws:iam::444455556666:root\"},\"Action\":\"sts:AssumeRole\"}]}"
             }
           },
           "schema_version": 0

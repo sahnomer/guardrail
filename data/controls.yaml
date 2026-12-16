@@ -91,6 +91,9 @@ mappings:
     cis-aws: ["5.2", "5.3"]
     soc2: [CC6.6]
     iso27001: [A.8.20, A.8.22]
+  aws-ec2-app-port-open:
+    soc2: [CC6.6]
+    iso27001: [A.8.20, A.8.22]
   aws-ec2-imdsv1:
     cis-aws: ["5.6"]
     soc2: [CC6.1, CC7.1]
@@ -102,6 +105,9 @@ mappings:
     soc2: [CC6.1, CC6.3]
     iso27001: [A.5.15, A.8.2]
   aws-iam-role-trust-public:
+    soc2: [CC6.1, CC6.3]
+    iso27001: [A.5.15, A.8.2]
+  aws-iam-cross-account-trust:
     soc2: [CC6.1, CC6.3]
     iso27001: [A.5.15, A.8.2]
   aws-ebs-encryption:

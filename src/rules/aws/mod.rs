@@ -9,7 +9,7 @@ pub mod trust;
 
 use super::BuiltinRule;
 use crate::engine::Rule;
-use crate::settings::OidcSettings;
+use crate::settings::Settings;
 
 pub fn rules() -> Vec<BuiltinRule> {
     let mut rules = s3::rules();
@@ -20,6 +20,6 @@ pub fn rules() -> Vec<BuiltinRule> {
 }
 
 /// Trust-policy rules (need settings).
-pub fn trust_rules(settings: &OidcSettings) -> Vec<Box<dyn Rule>> {
+pub fn trust_rules(settings: &Settings) -> Vec<Box<dyn Rule>> {
     trust::rules(settings)
 }

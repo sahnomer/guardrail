@@ -224,24 +224,43 @@ impl Statement {
             .collect()
     }
 
+    /// Does a condition limit the caller to a known network, organisation or account?
+    ///
+    /// The key alone is not enough: the condition must also reject a request that does not carry
+    /// the expected value, see [`Statement::pins`].
     pub fn has_restricting_condition(&self) -> bool {
-        self.condition_keys().iter().any(|k| {
-            RESTRICTING_CONDITION_KEYS.contains(&k.as_str()) && !self.condition_is_wide_open(k)
-        })
+        self.condition_keys()
+            .iter()
+            .any(|k| RESTRICTING_CONDITION_KEYS.contains(&k.as_str()) && self.pins(k))
     }
 
-    /// `aws:SourceIp: 0.0.0.0/0` restricts nothing.
-    fn condition_is_wide_open(&self, key: &str) -> bool {
-        if key != "aws:sourceip" {
-            return false;
-        }
-        self.condition
-            .iter()
-            .flat_map(|ops| ops.values())
-            .flat_map(|kv| kv.iter())
-            .filter(|(k, _)| k.eq_ignore_ascii_case(key))
-            .flat_map(|(_, v)| v.iter())
-            .any(|v| matches!(v.as_str(), Some("0.0.0.0/0") | Some("::/0")))
+    /// True when a condition on `key` (case-insensitive) rejects every request without one of the
+    /// listed values. These look like a restriction but are not one:
+    ///
+    /// - negated operators (`StringNotEquals`) admit everyone who is not listed;
+    /// - `ForAllValues:` and `...IfExists` are also true when the key is absent from the request
+    ///   (an anonymous caller has no `aws:PrincipalOrgID`), unless `Null: {key: false}` requires it;
+    /// - a bare `*` with a `Like` operator, or `0.0.0.0/0`, admits every value.
+    pub fn pins(&self, key: &str) -> bool {
+        let conditions = self.conditions();
+        let on_key = || {
+            conditions
+                .iter()
+                .filter(|c| c.key.eq_ignore_ascii_case(key))
+        };
+        let presence_required = on_key().any(|c| {
+            c.base_operator() == "null" && c.values.iter().all(|v| v.eq_ignore_ascii_case("false"))
+        });
+        on_key().any(|c| {
+            let op = c.base_operator();
+            let admits_everything = c.values.iter().any(|v| {
+                (op.ends_with("like") && !v.is_empty() && v.trim_matches('*').is_empty())
+                    || (op == "ipaddress" && matches!(v.as_str(), "0.0.0.0/0" | "::/0"))
+            });
+            (c.is_positive_match() || op == "ipaddress")
+                && !admits_everything
+                && (presence_required || !(c.is_for_all_values() || c.is_if_exists()))
+        })
     }
 
     /// Flattened `Condition` block.
@@ -383,6 +402,37 @@ mod tests {
         )
         .unwrap();
         assert!(doc.statements().next().unwrap().is_public_allow());
+    }
+
+    #[test]
+    fn conditions_that_do_not_reject_unknown_callers_are_still_public() {
+        let public = |condition: &str| {
+            let doc = PolicyDocument::parse(&format!(
+                r#"{{"Statement":[{{"Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"*",
+                "Condition":{condition}}}]}}"#
+            ))
+            .unwrap();
+            doc.statements().next().unwrap().is_public_allow()
+        };
+        for open in [
+            // True for callers without the key, e.g. anonymous ones.
+            r#"{"ForAllValues:StringEquals":{"aws:PrincipalOrgID":"o-a1b2c3d4e5"}}"#,
+            r#"{"StringEqualsIfExists":{"aws:PrincipalOrgID":"o-a1b2c3d4e5"}}"#,
+            r#"{"StringNotEquals":{"aws:PrincipalAccount":"123456789012"}}"#,
+            r#"{"StringLike":{"aws:PrincipalArn":"*"}}"#,
+            r#"{"NotIpAddress":{"aws:SourceIp":"203.0.113.0/24"}}"#,
+        ] {
+            assert!(public(open), "{open}");
+        }
+        for scoped in [
+            r#"{"StringEquals":{"aws:PrincipalOrgID":"o-a1b2c3d4e5"}}"#,
+            r#"{"ForAnyValue:StringLike":{"aws:PrincipalOrgPaths":"o-a1b2c3d4e5/*"}}"#,
+            r#"{"ForAllValues:StringEquals":{"aws:PrincipalOrgID":"o-a1b2c3d4e5"},"Null":{"aws:PrincipalOrgID":"false"}}"#,
+            r#"{"IpAddress":{"aws:SourceIp":"203.0.113.0/24"}}"#,
+            r#"{"ArnLike":{"aws:SourceArn":"arn:aws:cloudfront::123456789012:distribution/*"}}"#,
+        ] {
+            assert!(!public(scoped), "{scoped}");
+        }
     }
 
     #[test]

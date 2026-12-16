@@ -67,6 +67,10 @@ pub const ESCALATIONS: &[(&str, Escalation)] = &[
         Escalation::RoleBlastRadius,
     ),
     ("iam-role-trust-public", Escalation::RoleBlastRadius),
+    (
+        "iam-cross-account-trust-no-external-id",
+        Escalation::RoleBlastRadius,
+    ),
 ];
 
 /// Result of applying context to a finding.

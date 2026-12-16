@@ -46,7 +46,7 @@ pub fn builtin_with(settings: &crate::settings::Settings) -> Vec<Box<dyn Rule>> 
         .into_iter()
         .map(|r| Box::new(r) as Box<dyn Rule>)
         .collect();
-    rules.extend(aws::trust_rules(&settings.oidc));
+    rules.extend(aws::trust_rules(settings));
     rules.extend(
         k8s::rules()
             .into_iter()
